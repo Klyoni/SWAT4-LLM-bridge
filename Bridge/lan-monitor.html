@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemma · LAN-матч SWAT 4</title>
+<style>
+:root {color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#10171b;color:#e6edf1}
+body {margin:0 auto;max-width:1220px;padding:22px}
+header {display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,p {margin:0 0 10px} h1 {font-size:1.6rem} h2 {font-size:1.12rem}
+main {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+article {min-width:0;border:1px solid #344752;border-top:3px solid #58b7cf;border-radius:8px;padding:16px;background:#172228}
+article.suspect {border-top-color:#e9a777}
+section,details {margin-top:12px} p,li {overflow-wrap:anywhere}
+summary {cursor:pointer;color:#b7cdd8}
+.label,#status {color:#b7cdd8;font-size:.88rem}
+output {display:block;font:600 1.15rem ui-monospace,monospace;color:#a5e5c0}
+ol {padding-left:21px}
+</style>
+<header><h1>Gemma · LAN-матч SWAT 4</h1><p id="status" role="status">Подключение к мосту…</p></header>
+<main id="bots"></main>
+<script>
+const bots = document.querySelector('#bots');
+const status = document.querySelector('#status');
+const detailsOpen = new Set();
+let lastData = '';
+function element(tag, text, style) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (style) node.className = style;
+  return node;
+}
+function details(id, title, text) {
+  const node = element('details');
+  node.open = detailsOpen.has(id);
+  node.ontoggle = () => node.open ? detailsOpen.add(id) : detailsOpen.delete(id);
+  node.append(element('summary', title), element('p', text));
+  return node;
+}
+function panel(bot) {
+  const card = element('article', '', bot.team === 1 ? 'suspect' : '');
+  const current = bot.steps.at(-1);
+  const name = current?.observations.match(/^Bot (.*?), team /)?.[1];
+  card.append(element('h2', name || `Бот ${bot.id} · ${bot.team === 0 ? 'SWAT' : 'Противники'}`));
+  card.append(details(bot.id + '-equipment', 'Снаряжение и правила', bot.equipment.join(' · ') + ' — ' + bot.mission));
+  card.append(details(bot.id + '-map', 'Связи помещений', bot.layout || 'Игра пока не передала именованные связи.'));
+  if (!current) {
+    card.append(element('p', 'Ожидание первого снимка.'));
+    return card;
+  }
+  const recent = element('section');
+  recent.append(element('p', 'Шаг ' + current.cycle, 'label'),
+                element('output', current.decision || 'Ожидание ответа Gemma'),
+                element('p', current.outcome || 'Результат ещё не получен'));
+  card.append(recent, details(bot.id + '-actions', 'Доступные действия', current.choices),
+              details(bot.id + '-snapshot', 'Наблюдения бота', current.observations));
+  if (current.validation) {
+    card.append(details(bot.id + '-validation', 'Ответ и проверка',
+      `${current.raw_answer} · ${current.validation} · ${current.decision_ms} мс`));
+  }
+  const history = details(bot.id + '-history', 'Последние решения');
+  const list = element('ol');
+  for (const step of bot.steps.toReversed()) {
+    list.append(element('li', `Шаг ${step.cycle} · ${step.decision || '…'} · ${step.outcome || 'ожидание'}`));
+  }
+  history.append(list);
+  card.append(history);
+  return card;
+}
+async function refresh() {
+  try {
+    const response = await fetch('/lan-monitor/state', {cache:'no-store', signal:AbortSignal.timeout(3500)});
+    if (!response.ok) throw Error(response.status);
+    const raw = await response.text();
+    const state = JSON.parse(raw);
+    status.textContent = state.length ? `Сессий: ${state.length}` : 'Ожидание регистрации ботов';
+    if (raw !== lastData) {
+      bots.replaceChildren(...state.sort((a,b) => a.team - b.team || Number(a.id) - Number(b.id)).map(panel));
+      lastData = raw;
+    }
+  } catch {
+    status.textContent = 'Мост недоступен или тест завершён';
+  } finally {
+    setTimeout(refresh, 1000);
+  }
+}
+refresh();
+</script>
+</html>
